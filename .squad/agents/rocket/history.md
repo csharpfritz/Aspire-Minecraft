@@ -683,3 +683,5 @@ await rcon.SendCommandAsync(
 - Registered conditionally in Program.cs (only when `ASPIRE_SQUAD_AGENTS` is set), injected as optional param in MinecraftWorldWorker.
 - Cleanup: kills all `@e[tag=squad_villager]` on service restart to avoid duplicates.
 - Professions cycle through 12 types for visual variety  no overlap with fruit stand NPCs' professions.
+
+ Team update (2026-03-31): Per-building minecart tracks merged into single shared trunk heading to lake via CanalService restructure  decided by Rocket
