@@ -90,6 +90,9 @@
 - Gatehouse entrances get cluttered fast — each decorative element (portcullis, lanterns, extra frame height) competes for attention in a narrow space. Simpler is better.
 - DoorPosition.TopY should match the actual top of the walkable opening, not decorative elements above it.
 - Blue_ice canals (no water) allow Motion NBT to work for boats — near-zero friction
+- **Track merge pattern:** Minecraft rails can't do true T-merges at a single block (only 2 of 4 directions per rail). Solution: staggered merge points — each per-row line curves east (`north_east`) into an E-W merge segment, which meets the trunk via a `south_west` curve. Trunk through-traffic from north continues south because Minecraft's minecart velocity matching selects the closest exit direction.
+- **Curve placement order is critical:** ALL straight rails first, ALL curves LAST with explicit `shape=` to prevent Minecraft auto-recalculation. This applies to merge curves too, not just building junction curves.
+- **Stagger merge Z by 2 blocks** between consecutive merge points to isolate 3-neighbor T-junctions. This keeps each south_west curve's neighbor set from interfering with the next.
 - GetCanalEntrance Y is CanalY for ice canals (was CanalY+1 for water canals)
 - Lake junction keeps water for ice→water transition at canal endpoint
 📌 Team update (2026-02-15): Grand Watchtower entrance redesigned — removed stair skirt, simplified gatehouse to 3×4 opening, walls start at y+1, DoorPosition.TopY changed from y+5 to y+4. All 7 tests pass. — decided by Rocket
