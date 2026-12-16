@@ -218,6 +218,14 @@ app.MapPost("/error-notification", async (HttpContext context, ILogger<Program> 
     }
 });
 
+// The AppHost posts the Aspire state of every monitored resource here (name -> is up).
+app.MapPost("/resource-states", (Dictionary<string, bool> states, AspireResourceMonitor monitor) =>
+{
+    foreach (var (name, isUp) in states)
+        monitor.ReportState(name, isUp);
+    return Results.NoContent();
+});
+
 await app.RunAsync();
 
 static (string host, int port, string password) ParseConnectionString(string cs)

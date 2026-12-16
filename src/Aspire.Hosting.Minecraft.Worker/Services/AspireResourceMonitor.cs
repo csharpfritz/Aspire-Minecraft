@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Net.Sockets;
 
@@ -13,6 +14,7 @@ internal sealed class AspireResourceMonitor
     private readonly ILogger<AspireResourceMonitor> _logger;
     private readonly HttpClient _http;
     private readonly Dictionary<string, ResourceInfo> _resources = new();
+    private readonly ConcurrentDictionary<string, bool> _reportedUp = new(StringComparer.OrdinalIgnoreCase);
 
     public AspireResourceMonitor(ILogger<AspireResourceMonitor> logger, IHttpClientFactory httpClientFactory)
     {
@@ -22,6 +24,12 @@ internal sealed class AspireResourceMonitor
     }
 
     public IReadOnlyDictionary<string, ResourceInfo> Resources => _resources;
+
+    /// <summary>
+    /// Records whether the AppHost considers a resource up. Used for TCP resources, where a
+    /// successful connection only proves that Aspire's proxy is listening.
+    /// </summary>
+    public void ReportState(string name, bool isUp) => _reportedUp[name] = isUp;
 
     /// <summary>
     /// Discovers resources from environment variables.
@@ -85,7 +93,9 @@ internal sealed class AspireResourceMonitor
             }
             else if (!string.IsNullOrEmpty(info.TcpHost) && info.TcpPort > 0)
             {
-                newStatus = await CheckTcpHealthAsync(info.TcpHost, info.TcpPort, ct);
+                newStatus = _reportedUp.TryGetValue(name, out var isUp) && !isUp
+                    ? ResourceStatus.Unhealthy
+                    : await CheckTcpHealthAsync(info.TcpHost, info.TcpPort, ct);
             }
             else
             {

@@ -2,6 +2,7 @@ using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Minecraft.Rcon;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
 
 namespace Aspire.Hosting.Minecraft;
 
@@ -271,6 +272,12 @@ public static class MinecraftServerBuilderExtensions
 
         // Store the worker builder on the resource so WithMonitoredResource() can apply env vars
         builder.Resource.WorkerBuilder = workerBuilder;
+
+        if (builder.ApplicationBuilder.ExecutionContext.IsRunMode)
+        {
+            builder.ApplicationBuilder.Services.AddSingleton<IHostedService>(
+                sp => ActivatorUtilities.CreateInstance<ResourceStateReporter>(sp, builder.Resource));
+        }
 
         builder.WithAnnotation(new AspireWorldDisplayAnnotation());
 
