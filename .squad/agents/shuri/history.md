@@ -364,3 +364,6 @@ Team update (2026-02-18): Pre-baked Docker image consolidated decision  Wong's i
 - Does NOT add new endpoints — modifies existing ones, avoiding the duplicate endpoint conflict described in the issue.
 - Fluent API works as expected: `.AddMinecraftServer("minecraft").WithExternalAccess().WithBlueMap()`.
 - BlueMap endpoint is included in the external set even if not yet added — `WithExternalAccess()` is safe to call before or after `WithBlueMap()` since it only touches annotations already present.
+
+
+ Team update (2026-03-31): Minecraft version pinned to 26.1 in docker/Dockerfile, docker/README.md, and MinecraftServerBuilderExtensions.cs  decided by Shuri

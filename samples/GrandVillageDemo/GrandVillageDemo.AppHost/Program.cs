@@ -31,8 +31,8 @@ var db = pg.AddDatabase("db");
 var storage = builder.AddAzureStorage("storage")
     .RunAsEmulator();
 var blobs = storage.AddBlobs("blobs");
-var keyVault = builder.AddAzureKeyVault("keyvault");
-var serviceBus = builder.AddAzureServiceBus("servicebus");
+var serviceBus = builder.AddAzureServiceBus("servicebus")
+    .RunAsEmulator();
 var cosmosDb = builder.AddAzureCosmosDB("cosmos")
     .RunAsEmulator();
 
@@ -63,11 +63,11 @@ var gateway = builder.AddProject<Projects.GrandVillageDemo_Gateway>("gateway")
 
 // --- Python executable (Workshop grand building) ---
 var pythonApi = builder.AddPythonApp("python-api", "../GrandVillageDemo.PythonApi", "main.py")
-    .WithHttpEndpoint(port: 5300);
+    .WithHttpEndpoint(port: 5300, env: "PORT");
 
 // --- Node.js executable (Workshop grand building) ---
 var nodeApi = builder.AddNodeApp("node-api", "../GrandVillageDemo.NodeApi", "app.js")
-    .WithHttpEndpoint(port: 5400);
+    .WithHttpEndpoint(port: 5400, env: "PORT");
 
 // --- Java Spring container (Workshop grand building — orange branding) ---
 // Note: AddSpringApp auto-registers an HTTP endpoint via JavaAppContainerResourceOptions.
@@ -104,7 +104,6 @@ var minecraft = builder.AddMinecraftServer("minecraft", gamePort: 25565, rconPor
     .WithMonitoredResource(pg)
     // Azure → grand AzureThemed (15×15)
     .WithMonitoredResource(blobs, "AzureStorage")
-    .WithMonitoredResource(keyVault, "AzureKeyVault")
     .WithMonitoredResource(serviceBus, "AzureServiceBus")
     .WithMonitoredResource(cosmosDb, "AzureCosmosDB")
     // Executables → grand Workshop (15×15)

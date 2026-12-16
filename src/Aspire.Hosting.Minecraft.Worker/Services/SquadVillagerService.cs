@@ -91,7 +91,7 @@ internal sealed class SquadVillagerService(
             var (px, pz) = positions[i];
 
             var command = $"summon minecraft:villager {px} {y} {pz} " +
-                "{CustomName:'\"" + EscapeName(name) + "\"'," +
+                "{CustomName:'" + EscapeName(name) + "'," +
                 "CustomNameVisible:1b," +
                 "PersistenceRequired:1b," +
                 "NoAI:0," +

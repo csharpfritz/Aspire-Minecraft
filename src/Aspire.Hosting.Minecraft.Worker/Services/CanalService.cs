@@ -3,14 +3,17 @@ using Microsoft.Extensions.Logging;
 namespace Aspire.Hosting.Minecraft.Worker.Services;
 
 /// <summary>
-/// Builds a rail network with per-building E-W segments, per-row N-S lines, and a massive lake.
+/// Builds a rail network with per-building E-W segments, a shared merged trunk, and a massive lake.
 /// - Per-building rails (E-W): Each building gets a rail segment running along its BACK (Z-max side)
-/// - Per-row N-S lines: Each row of buildings gets its own independent N-S rail line heading to the lake.
+/// - Per-row N-S segments: Each row of buildings gets a short N-S rail line heading south to the merge zone.
+/// - Merge zone: Individual per-row lines curve east into E-W merge segments connecting to a shared trunk.
 ///   Northernmost rows get the furthest-west lines so E-W branches never cross other N-S lines.
-/// - Curve junctions: Explicit south_east curves at the E-W/N-S intersection turn westbound minecarts south
+/// - Shared trunk (N-S): The southernmost row's line continues as the single trunk to the lake.
+///   Other rows merge into it at staggered Z positions using north_east → E-W → south_west curve pairs.
 /// - Lake: Massive town-width lake at the southern end (creeper minecart landing zone)
 /// Rails are placed directly on the ground surface (SurfaceY + 1). Powered rails every ~8 blocks
-/// with redstone torches for activation. Called by MinecraftWorldWorker after RCON is connected.
+/// with redstone torches for activation. All curves placed LAST to prevent Minecraft shape
+/// recalculation. Called by MinecraftWorldWorker after RCON is connected.
 /// </summary>
 internal sealed class CanalService(
     RconService rcon,
@@ -89,7 +92,15 @@ internal sealed class CanalService(
             lineAssignments[sortedBackZs[j]] = baseTrunkX - ((sortedBackZs.Count - 1 - j) * 2);
         }
 
-        // Phase 1: Place all E-W branch rails
+        // Track merge configuration:
+        // The southernmost row's N-S line (at baseTrunkX) becomes the shared trunk to the lake.
+        // Other rows' N-S lines are shortened and merge into the trunk via E-W segments.
+        // Each merge uses a north_east curve (per-row side) + south_west curve (trunk side),
+        // staggered 2 blocks apart in Z to avoid 3-neighbor rail shape conflicts.
+        var needsMerge = sortedBackZs.Count > 1;
+        var mergeStartZ = needsMerge ? sortedBackZs.Last() + 6 : 0;
+
+        // Phase 1: Place all E-W branch rails (from buildings westward)
         for (var i = 0; i < orderedNames.Count; i++)
         {
             var (ox, _, oz) = VillageLayout.GetStructureOrigin(orderedNames[i], i);
@@ -100,19 +111,59 @@ internal sealed class CanalService(
                 VillageLayout.CanalWaterWidth, ct);
         }
 
-        // Phase 2: Place all N-S powered rails (once per unique line)
+        // Phase 2a: Place per-row N-S segments
         var builtNSLines = new HashSet<int>();
-        foreach (var (backZ, lineX) in lineAssignments)
+        for (var j = 0; j < sortedBackZs.Count; j++)
         {
-            if (builtNSLines.Add(lineX))
+            var backZ = sortedBackZs[j];
+            var lineX = lineAssignments[backZ];
+
+            if (!builtNSLines.Add(lineX)) continue;
+
+            if (!needsMerge || j == sortedBackZs.Count - 1)
             {
+                // Trunk line (southernmost row) or single row: full N-S run to lake.
+                // At merge Z positions, powered rails are later overwritten by south_west curves.
                 await PlaceNorthSouthLineAsync(lineX, backZ + 1, lakeZ + 2, ct);
+            }
+            else
+            {
+                // Non-trunk rows: short N-S run from junction to merge point
+                var mergeZ = mergeStartZ + j * 2;
+                if (backZ + 1 <= mergeZ - 1)
+                {
+                    await PlaceNorthSouthLineAsync(lineX, backZ + 1, mergeZ - 1, ct);
+                }
             }
         }
 
-        // Phase 3: Place all curve rails LAST — explicit south_east shape turns
-        // westbound minecarts southward. Placed after all neighbors to prevent
-        // Minecraft from auto-recalculating the curve shape.
+        // Phase 2b: Place E-W merge segments connecting non-trunk rows to the shared trunk
+        if (needsMerge)
+        {
+            var railY = VillageLayout.SurfaceY + 1;
+            for (var j = 0; j < sortedBackZs.Count - 1; j++)
+            {
+                var lineX = lineAssignments[sortedBackZs[j]];
+                var mergeZ = mergeStartZ + j * 2;
+
+                // E-W powered rails from per-row lineX+1 to trunkX-1 (curves at each end placed later)
+                var fromX = lineX + 1;
+                var toX = baseTrunkX - 1;
+                if (fromX <= toX)
+                {
+                    await PlaceMergeRailsEastWestAsync(fromX, toX, railY, mergeZ, ct);
+                }
+
+                logger.LogInformation(
+                    "Track merge E-W segment at Z={Z} from X={FromX} to X={ToX}",
+                    mergeZ, lineX, baseTrunkX);
+            }
+        }
+
+        // Phase 3: Place ALL curve rails LAST — explicit shapes prevent Minecraft
+        // from auto-recalculating when neighbors are already in place.
+
+        // 3a: south_east curves at E-W branch / N-S junction (westbound minecarts turn south)
         var placedCurves = new HashSet<(int, int)>();
         for (var i = 0; i < orderedNames.Count; i++)
         {
@@ -131,11 +182,37 @@ internal sealed class CanalService(
             }
         }
 
-        // Open lake junctions for each N-S line
-        foreach (var lineX in lineAssignments.Values.Distinct())
+        // 3b: Merge curves — per-row north_east + trunk south_west at each staggered merge Z
+        if (needsMerge)
         {
-            await OpenLakeJunctionAsync(lineX, lakeZ, ct);
+            var railY = VillageLayout.SurfaceY + 1;
+            for (var j = 0; j < sortedBackZs.Count - 1; j++)
+            {
+                var lineX = lineAssignments[sortedBackZs[j]];
+                var mergeZ = mergeStartZ + j * 2;
+
+                // north_east at per-row line: south-bound minecart turns east toward trunk
+                await rcon.SendCommandAsync(
+                    $"setblock {lineX} {railY} {mergeZ} minecraft:rail[shape=north_east]",
+                    CommandPriority.Normal, ct);
+                CanalPositions.Add((lineX, mergeZ));
+
+                // south_west at trunk: east-bound merge traffic turns south onto trunk.
+                // Trunk through-traffic from north also continues south (velocity matches
+                // the south exit of the curve at T-junctions).
+                await rcon.SendCommandAsync(
+                    $"setblock {baseTrunkX} {railY} {mergeZ} minecraft:rail[shape=south_west]",
+                    CommandPriority.Normal, ct);
+                CanalPositions.Add((baseTrunkX, mergeZ));
+
+                logger.LogInformation(
+                    "Track merge curves at Z={Z}: north_east@X={LineX}, south_west@X={TrunkX}",
+                    mergeZ, lineX, baseTrunkX);
+            }
         }
+
+        // Open lake junction for the shared trunk only
+        await OpenLakeJunctionAsync(baseTrunkX, lakeZ, ct);
     }
 
     /// <summary>
@@ -322,6 +399,30 @@ internal sealed class CanalService(
         // Track positions for bridge detection by MinecartRailService
         for (var z = startZ; z <= endZ; z++)
             CanalPositions.Add((lineX, z));
+    }
+
+    /// <summary>
+    /// Places powered E-W rails for a track merge segment.
+    /// All rails are powered (no regular rail at endpoints) because the curves
+    /// at each end are placed explicitly in the curve phase.
+    /// </summary>
+    private async Task PlaceMergeRailsEastWestAsync(int minX, int maxX, int railY, int z, CancellationToken ct)
+    {
+        for (var x = minX; x <= maxX; x++)
+        {
+            await rcon.SendCommandAsync(
+                $"setblock {x} {railY} {z} minecraft:powered_rail[shape=east_west]",
+                CommandPriority.Normal, ct);
+
+            if ((x - minX) % PoweredRailInterval == 0)
+            {
+                await rcon.SendCommandAsync(
+                    $"setblock {x} {railY} {z + 1} minecraft:redstone_torch",
+                    CommandPriority.Normal, ct);
+            }
+
+            CanalPositions.Add((x, z));
+        }
     }
 
     /// <summary>

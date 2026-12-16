@@ -14,7 +14,7 @@ A .NET Aspire integration for Minecraft servers — featuring OpenTelemetry inst
 
 - .NET 10.0 SDK
 - Docker Desktop
-- Minecraft Java Edition client
+- Minecraft Java Edition **1.21.11** client
 
 ### Minimal Setup
 

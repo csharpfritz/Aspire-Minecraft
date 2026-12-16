@@ -1,9 +1,9 @@
 ---
-updated_at: 2026-03-03T15:50:40.525Z
-focus_area: Rail junction verification
+updated_at: 2026-03-31T14:02:00Z
+focus_area: Version pinning complete, track merge complete
 active_issues: []
 ---
 
 # What We're Focused On
 
-Verified rail junction curve fix (commit 9a9b3ba). Per-row N-S lines + explicit south_east curves — build passes, 558 tests pass, geometry verified correct. Awaiting Jeff's in-game test.
+Minecraft version pinned to 26.1 (docker/Dockerfile, docker/README.md, MinecraftServerBuilderExtensions.cs). Per-building minecart tracks merged into single shared trunk heading to lake (CanalService restructured into 5 phases). All 591 tests pass. Awaiting Jeff's in-game test for both changes.

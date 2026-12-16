@@ -8,7 +8,7 @@ Before you begin, ensure you have:
 
 - **.NET 10.0 SDK** or later ([download](https://dotnet.microsoft.com/download))
 - **Docker Desktop** ([download](https://www.docker.com/products/docker-desktop))
-- **Minecraft Java Edition** client ([buy](https://www.minecraft.net/store/minecraft-java-bedrock-edition-pc))
+- **Minecraft Java Edition 1.21.11** client ([buy](https://www.minecraft.net/store/minecraft-java-bedrock-edition-pc))
 
 ## Installation
 

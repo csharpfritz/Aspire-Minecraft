@@ -5773,3 +5773,58 @@ Jeffrey requested that the Aspire hosting library detect `.squad/team.md` and in
 - No breaking changes to existing API surface.
 
 
+
+
+# Decision: Pin Minecraft Server Version to 26.1
+
+**Date:** 2025
+**Author:** Shuri (Backend Dev)
+**Status:** Implemented
+
+## Problem
+
+The Minecraft server was pulling whatever latest Paper build was available, causing version mismatch with the client (version 26.1). This results in connection errors and incompatible protocol versions.
+
+## Decision
+
+Add `VERSION=26.1` to the ENV block in `docker/Dockerfile` to pin the itzg/minecraft-server container to Minecraft 26.1 specifically.
+
+## Implementation
+
+1. **Dockerfile** (`docker/Dockerfile` lines 10-12)
+   - Added `VERSION=26.1 \` right after `TYPE=PAPER \`
+   - This tells the itzg/minecraft-server base image to download Paper for Minecraft 26.1 instead of `latest`
+
+2. **Documentation** (`docker/README.md` lines 23-27)
+   - Added `VERSION` to the "Baked-in Environment Variables" table
+   - Documented the value as `26.1` with note "Minecraft version (pinned to match client)"
+
+## Rationale
+
+- **Explicit version pinning** prevents silent version drift between client and server
+- **Client compatibility**: User's Minecraft client is on 26.1 (latest release)
+- **Can be overridden at runtime**: Like all env vars, `VERSION` can be overridden with `docker run -e VERSION=XX.Y` if needed
+- **Follows itzg convention**: The itzg/minecraft-server image supports `VERSION` as a standard environment variable
+
+## Testing
+
+The change is a straightforward environment variable addition. The itzg/minecraft-server base image handles version resolution and Paper download automatically.
+
+## Related Issues
+
+- Version mismatch causing client connection failures
+
+
+### Track Merge — Per-row lines converge into a shared trunk to the lake
+**By:** Rocket
+**What:** Redesigned CanalService track layout so all per-row N-S lines merge into a single shared trunk instead of running independently to the lake. The southernmost row's line becomes the trunk. Other rows' lines terminate at a staggered merge zone (6 blocks south of the last building row), where `north_east` curves turn minecarts east onto E-W merge segments, which connect to the trunk via `south_west` curves. All curves placed LAST with explicit shapes. Single lake junction for the shared trunk instead of per-row junctions.
+**Why:** Jeff's request to converge tracks into one "highway" heading to the back of town. Creates a more visually interesting funnel/herringbone pattern behind the village and reduces the number of parallel lines. The merge zone uses 2-block Z stagger between merge points to isolate T-junction 3-neighbor situations.
+**Impact:** CanalService.cs — `BuildCanalNetworkAsync` restructured into phases 1/2a/2b/3a/3b. New `PlaceMergeRailsEastWestAsync` helper. Lake junction reduced from per-line to trunk-only. No API changes; CanalPositions tracking covers all new rail positions for MinecartRailService bridge detection. All 591 tests pass.
+
+
+### WithExternalAccess() call order matters for BlueMap
+**By:** Nebula
+**Date:** 2026-02-27
+**What:** `WithExternalAccess()` only marks endpoints that exist at call time. If called before `WithBlueMap()`, BlueMap's endpoint won't be marked external. Correct order: `.WithBlueMap().WithExternalAccess()`. This is documented with a passing test.
+**Who should know:** Shuri (implementer), anyone writing AppHost samples or docs for #102.
+
