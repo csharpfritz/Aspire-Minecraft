@@ -4,7 +4,7 @@ namespace Aspire.Hosting.Minecraft.Worker.Services;
 
 /// <summary>
 /// Describes the entrance to a structure: where the door is, and derived positions
-/// for the health indicator glow block and resource name sign.
+/// for the health indicator glow block, resource name sign, and optional log console.
 /// </summary>
 /// <param name="CenterX">X coordinate at the center of the door opening.</param>
 /// <param name="TopY">Y coordinate of the topmost block of the door opening.</param>
@@ -16,6 +16,13 @@ internal readonly record struct DoorPosition(int CenterX, int TopY, int FaceZ)
 
     /// <summary>The sign goes on the front wall face, offset two blocks to the left of the door center.</summary>
     public (int X, int Y, int Z) Sign => (CenterX - 2, TopY - 1, FaceZ);
+
+    /// <summary>
+    /// Position for a text_display log console entity, if this building type has a console room.
+    /// Null for buildings that don't have a dedicated console floor (warehouses, cottages, etc.).
+    /// The Grand Watchtower places this on the north wall of the 3rd floor observation deck.
+    /// </summary>
+    public (int X, int Y, int Z)? ConsolePosition { get; init; }
 }
 
 /// <summary>
@@ -41,6 +48,21 @@ internal sealed class StructureBuilder(
     /// </summary>
     public bool TryGetDoorPosition(string resourceName, out DoorPosition door)
         => _doorPositions.TryGetValue(resourceName, out door);
+
+    /// <summary>
+    /// Gets the log console position for a resource, if the structure has a console room (e.g. Grand Watchtower 3rd floor).
+    /// Returns false for building types without a dedicated console floor.
+    /// </summary>
+    public bool TryGetConsolePosition(string resourceName, out (int X, int Y, int Z) pos)
+    {
+        if (_doorPositions.TryGetValue(resourceName, out var door) && door.ConsolePosition.HasValue)
+        {
+            pos = door.ConsolePosition.Value;
+            return true;
+        }
+        pos = default;
+        return false;
+    }
 
     /// <summary>
     /// Builds or updates structures for all monitored resources.
@@ -620,7 +642,12 @@ internal sealed class StructureBuilder(
         await rcon.SendCommandAsync(
             $"setblock {x + half} {y + 14} {z + half} minecraft:lectern[facing=south]", ct);
 
-        return new DoorPosition(x + half, y + 4, z);
+        return new DoorPosition(x + half, y + 4, z)
+        {
+            // 3rd floor observation deck: north wall (z+1 is wall face), center X, mid-height.
+            // Text display entity floats at z+2 (one block south of the wall face), billboard center.
+            ConsolePosition = (x + half, y + 16, z + 2)
+        };
     }
 
     /// <summary>

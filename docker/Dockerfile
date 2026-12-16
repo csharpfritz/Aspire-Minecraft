@@ -9,6 +9,7 @@ ENV ASPIRE_MINECRAFT_PREBAKED=true
 # Every value can be overridden at runtime via docker run -e.
 ENV EULA=TRUE \
     TYPE=PAPER \
+    VERSION=1.21.11 \
     ONLINE_MODE=FALSE \
     MODE=creative \
     LEVEL_TYPE=flat \

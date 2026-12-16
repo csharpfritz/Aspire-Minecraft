@@ -83,7 +83,7 @@ Every feature is opt-in. If you don't call a `With*()` method, that feature does
 
 - .NET 10.0 SDK
 - Docker Desktop
-- Minecraft Java Edition client
+- Minecraft Java Edition **1.21.11** client
 
 ## 📦 Installation
 

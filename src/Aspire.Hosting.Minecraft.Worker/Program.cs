@@ -74,6 +74,15 @@ if (builder.Configuration["ASPIRE_FEATURE_ERROR_BOATS"] == "true")
     builder.Services.AddSingleton<ErrorBoatService>();
 }
 
+// Log buffer — always registered; feeds the in-world console displays
+builder.Services.AddSingleton<LogBufferService>();
+
+// Log console text_display — register when enabled
+if (builder.Configuration["ASPIRE_FEATURE_LOG_CONSOLES"] == "true")
+{
+    builder.Services.AddSingleton<TextDisplayConsoleService>();
+}
+
 // Neighborhood mode flag — checked in worker after resource discovery
 
 // Services
@@ -138,24 +147,67 @@ builder.Services.AddHostedService<MinecraftWorldWorker>();
 
 var app = builder.Build();
 
-// OTel error notification endpoint — monitored services POST here when error-level logs occur.
-// This triggers creeper boat spawns in the Minecraft canal system.
-app.MapPost("/error-notification", async (HttpContext context, ILogger<Program> logger) =>
+// Log notification endpoint — monitored services POST here for any log severity.
+// Feeds the in-world text_display console and, for Error/Critical, also spawns error carts.
+app.MapPost("/log-notification", async (HttpContext context, ILogger<Program> logger) =>
 {
+    var logBuffer = context.RequestServices.GetRequiredService<LogBufferService>();
     var errorBoats = context.RequestServices.GetService<ErrorBoatService>();
-    if (errorBoats is null)
-        return Results.Ok(new { status = "ignored", reason = "error boats not enabled" });
 
     try
     {
-        var body = await context.Request.ReadFromJsonAsync<ErrorNotification>();
+        var body = await context.Request.ReadFromJsonAsync<LogNotification>();
+        if (body?.ResourceName is null)
+            return Results.BadRequest(new { error = "resourceName is required" });
+
+        var severity = body.SeverityText ?? "Information";
+        var message = body.Message ?? string.Empty;
+
+        logger.LogInformation("Log notification received for {Resource} [{Severity}]: {Message}",
+            body.ResourceName, severity, message);
+
+        // Buffer the entry for in-world console display
+        logBuffer.Add(new LogEntry(DateTime.UtcNow, body.ResourceName, severity, message));
+
+        // Error and Critical levels also spawn a TNT minecart
+        var isError = severity.Equals("Error", StringComparison.OrdinalIgnoreCase)
+                   || severity.Equals("Critical", StringComparison.OrdinalIgnoreCase)
+                   || severity.Equals("Fatal", StringComparison.OrdinalIgnoreCase);
+
+        if (isError && errorBoats is not null)
+            await errorBoats.SpawnBoatForErrorLogAsync(body.ResourceName);
+
+        return Results.Ok(new { status = "logged", resource = body.ResourceName, severity });
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Failed to process log notification");
+        return Results.StatusCode(500);
+    }
+});
+
+// Legacy /error-notification endpoint — preserved for backward compatibility.
+// Forwards to the same logic as /log-notification with severity=Error.
+app.MapPost("/error-notification", async (HttpContext context, ILogger<Program> logger) =>
+{
+    var logBuffer = context.RequestServices.GetRequiredService<LogBufferService>();
+    var errorBoats = context.RequestServices.GetService<ErrorBoatService>();
+    if (errorBoats is null && logBuffer is null)
+        return Results.Ok(new { status = "ignored", reason = "no handlers enabled" });
+
+    try
+    {
+        var body = await context.Request.ReadFromJsonAsync<LogNotification>();
         if (body?.ResourceName is null)
             return Results.BadRequest(new { error = "resourceName is required" });
 
         logger.LogInformation("Error notification received for {Resource}: {Message}",
             body.ResourceName, body.Message ?? "(no message)");
 
-        await errorBoats.SpawnBoatForErrorLogAsync(body.ResourceName);
+        logBuffer?.Add(new LogEntry(DateTime.UtcNow, body.ResourceName, "Error", body.Message ?? string.Empty));
+
+        if (errorBoats is not null)
+            await errorBoats.SpawnBoatForErrorLogAsync(body.ResourceName);
 
         return Results.Ok(new { status = "cart_spawned", resource = body.ResourceName });
     }
@@ -187,8 +239,8 @@ static (string host, int port, string password) ParseConnectionString(string cs)
     return (host, port, password);
 }
 
-/// <summary>JSON body for the /error-notification webhook.</summary>
-file record ErrorNotification(string? ResourceName, string? Message, string? SeverityText);
+/// <summary>JSON body for the /log-notification and /error-notification webhooks.</summary>
+file record LogNotification(string? ResourceName, string? Message, string? SeverityText);
 
 /// <summary>
 /// Background service that polls game metrics and updates in-world displays.
@@ -225,7 +277,8 @@ file sealed class MinecraftWorldWorker(
     ErrorBoatService? errorBoats = null,
     VillagerService? villagers = null,
     GrandObservationTowerService? observationTower = null,
-    SquadVillagerService? squadVillagers = null) : BackgroundService
+    SquadVillagerService? squadVillagers = null,
+    TextDisplayConsoleService? logConsoles = null) : BackgroundService
 {
     private static readonly TimeSpan MetricsPollInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DisplayUpdateInterval = TimeSpan.FromSeconds(10);
@@ -326,6 +379,10 @@ file sealed class MinecraftWorldWorker(
         if (errorBoats is not null)
             await errorBoats.InitializeAsync(stoppingToken);
 
+        // Initialize log consoles after the village is built so structure positions are known
+        if (logConsoles is not null)
+            await logConsoles.InitializeConsolesAsync(stoppingToken);
+
         // Peaceful mode — no hostile mobs, TNT minecarts are entities not mobs
         if (Environment.GetEnvironmentVariable("ASPIRE_FEATURE_PEACEFUL") == "true")
         {
@@ -375,6 +432,8 @@ file sealed class MinecraftWorldWorker(
                 await holograms.UpdateDashboardAsync(stoppingToken);
                 await scoreboard.UpdateScoreboardAsync(stoppingToken);
                 await structures.UpdateStructuresAsync(stoppingToken);
+                if (logConsoles is not null)
+                    await logConsoles.UpdateConsolesAsync(stoppingToken);
                 await horseSpawn.SpawnHorsesAsync(stoppingToken);
                 if (villagers is not null)
                 {

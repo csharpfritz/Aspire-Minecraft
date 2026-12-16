@@ -56,6 +56,7 @@ public static class MinecraftServerBuilderExtensions
             .WithEndpoint(port: rconPort, targetPort: 25575, name: MinecraftServerResource.RconEndpointName, scheme: "tcp")
             .WithEnvironment("EULA", "TRUE")
             .WithEnvironment("TYPE", "PAPER")
+            .WithEnvironment("VERSION", "1.21.11")
             .WithEnvironment("ONLINE_MODE", "FALSE")
             .WithEnvironment("MODE", "creative")
             .WithEnvironment("LEVEL_TYPE", "flat")
@@ -394,14 +395,18 @@ public static class MinecraftServerBuilderExtensions
 
         // Set the error notification webhook URL on the monitored service so it can
         // notify the worker when OpenTelemetry error-level log entries occur.
+        // Also set the log notification webhook URL for all severity levels.
         // Only set for resources that have HTTP endpoints (they run the .NET OTel SDK).
         if (!isExecutable)
         {
             var workerHttp = new EndpointReference(workerBuilder.Resource, "http");
             resource.Resource.Annotations.Add(new EnvironmentCallbackAnnotation(context =>
             {
+                var baseUrl = workerHttp.Property(EndpointProperty.Url);
                 context.EnvironmentVariables["ASPIRE_MINECRAFT_ERROR_WEBHOOK"] =
-                    ReferenceExpression.Create($"{workerHttp.Property(EndpointProperty.Url)}/error-notification");
+                    ReferenceExpression.Create($"{baseUrl}/error-notification");
+                context.EnvironmentVariables["ASPIRE_MINECRAFT_LOG_WEBHOOK"] =
+                    ReferenceExpression.Create($"{baseUrl}/log-notification");
             }));
         }
 
@@ -852,6 +857,27 @@ public static class MinecraftServerBuilderExtensions
     }
 
     /// <summary>
+    /// Enables in-world log console displays on the 3rd floor of Grand Watchtower buildings.
+    /// Each watchtower gets a text_display entity showing the last 8 log entries for that resource,
+    /// color-coded by severity (red=Error, yellow=Warning, white=Info).
+    /// Log entries are received via the <c>ASPIRE_MINECRAFT_LOG_WEBHOOK</c> endpoint.
+    /// Requires <see cref="WithAspireWorldDisplay{TWorkerProject}"/> to be called first.
+    /// </summary>
+    /// <param name="builder">The Minecraft server resource builder.</param>
+    /// <returns>The resource builder for chaining.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when WithAspireWorldDisplay() has not been called first.</exception>
+    public static IResourceBuilder<MinecraftServerResource> WithLogConsoles(
+        this IResourceBuilder<MinecraftServerResource> builder)
+    {
+        var workerBuilder = builder.Resource.WorkerBuilder
+            ?? throw new InvalidOperationException(
+                "WithLogConsoles() requires WithAspireWorldDisplay() to be called first.");
+
+        workerBuilder.WithEnvironment("ASPIRE_FEATURE_LOG_CONSOLES", "true");
+        return builder;
+    }
+
+    /// <summary>
     /// Enables water canal network connecting buildings to a shared lake.
     /// Requires <see cref="WithAspireWorldDisplay{TWorkerProject}"/> to be called first.
     /// </summary>
@@ -1064,6 +1090,7 @@ public static class MinecraftServerBuilderExtensions
             .WithErrorBoats()
             .WithCanals()
             .WithNeighborhoods()
+            .WithLogConsoles()
             .WithSquadVillagers();
     }
 

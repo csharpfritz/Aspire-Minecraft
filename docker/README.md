@@ -25,6 +25,7 @@ runtime with `docker run -e`:
 | `ASPIRE_MINECRAFT_PREBAKED` | `true` | Hosting extension marker |
 | `EULA` | `TRUE` | Mojang EULA acceptance |
 | `TYPE` | `PAPER` | Server distribution |
+| `VERSION` | `1.21.11` | Minecraft version (pinned to match client) |
 | `ONLINE_MODE` | `FALSE` | Offline/LAN mode |
 | `MODE` | `creative` | Game mode |
 | `LEVEL_TYPE` | `flat` | Flat world generation |
